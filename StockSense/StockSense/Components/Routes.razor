@@ -1,14 +1,47 @@
-﻿@* Routes.razor *@
+﻿@using StockSense.Client.Layout
+@using StockSense.Components.Account
+
 <CascadingAuthenticationState>
-    <Router AppAssembly="@typeof(Program).Assembly" AdditionalAssemblies="new[] { typeof(Client._Imports).Assembly }">
+    <Router AppAssembly="@typeof(Program).Assembly"
+            AdditionalAssemblies="new[] { typeof(StockSense.Client._Imports).Assembly }">
         <Found Context="routeData">
-            @* This handles the PAGE security *@
-            <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(StockSense.Client.Layout.MainLayout)">
+            <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)">
                 <NotAuthorized>
-                    <RedirectToLogin />
+                    @if (context.User.Identity?.IsAuthenticated != true)
+                    {
+                        <RedirectToLogin />
+                    }
+                    else
+                    {
+                        <div style="padding: 2rem; text-align: center;">
+                            <h1>Access Denied</h1>
+                            <p>You do not have permission to view this resource.</p>
+                            <BbButton Variant="ButtonVariant.Default" OnClick='() => NavigationManager.NavigateTo("/")'>Return Home</BbButton>
+                        </div>
+                    }
                 </NotAuthorized>
+                <Authorizing>
+                    <div style="display: flex; align-items: center; justify-content: center; height: 100vh;">
+                        <BbSpinner Size="SpinnerSize.Large" />
+                        <p style="margin-left: 10px;">Verifying credentials...</p>
+                    </div>
+                </Authorizing>
             </AuthorizeRouteView>
             <FocusOnNavigate RouteData="@routeData" Selector="h1" />
         </Found>
+        <NotFound>
+            <PageTitle>Not found</PageTitle>
+            <LayoutView Layout="@typeof(MainLayout)">
+                <div style="padding: 2rem; text-align: center;">
+                    <LucideIcon Name="search-x" Size="48" Color="var(--muted-foreground)" />
+                    <h1 style="margin-top: 1rem;">Page Not Found</h1>
+                    <p style="color: var(--muted-foreground);">The component might have been moved or doesn't exist.</p>
+                </div>
+            </LayoutView>
+        </NotFound>
     </Router>
 </CascadingAuthenticationState>
+
+@code {
+    [Inject] private NavigationManager NavigationManager { get; set; } = default!;
+}

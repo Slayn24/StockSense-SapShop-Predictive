@@ -478,6 +478,9 @@ namespace StockSense.Migrations
                     b.Property<string>("Category")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<double>("ConfidenceScore")
+                        .HasColumnType("float");
+
                     b.Property<int>("CurrentStock")
                         .HasColumnType("int");
 
@@ -493,6 +496,10 @@ namespace StockSense.Migrations
 
                     b.Property<int>("Quantity")
                         .HasColumnType("int");
+
+                    b.Property<string>("Reasoning")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<int>("ReceivedQuantity")
                         .HasColumnType("int");

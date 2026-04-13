@@ -56,5 +56,8 @@ namespace StockSense.shared
 
         public int ReceivedQuantity { get; set; }
         public bool IsPredictedHighDemand { get; set; }
+
+        public double ConfidenceScore { get; set; }
+        public string Reasoning { get; set; } = "";
     }
 }

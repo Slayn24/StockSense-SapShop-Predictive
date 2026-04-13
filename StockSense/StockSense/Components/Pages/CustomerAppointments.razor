@@ -1,10 +1,13 @@
 ﻿@page "/my-bookings"
 @layout PublicLayout
-@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
-@using StockSense.shared
-@using System.Net.Http.Json
+@rendermode InteractiveServer
+@using StockSense.Shared
+@using StockSense.Data
+@using Microsoft.EntityFrameworkCore
 @using Microsoft.AspNetCore.Authorization
-@inject HttpClient Http
+@using Microsoft.AspNetCore.Components.Authorization
+@inject ApplicationDbContext Context
+@inject AuthenticationStateProvider AuthStateProvider
 
 @attribute [Authorize]
 
@@ -20,6 +23,7 @@
     @if (isLoading)
     {
         <div style="display: flex; align-items: center; gap: var(--space-3); color: var(--muted-foreground); padding: var(--space-8); justify-content: center;">
+            <BbSpinner Size="SpinnerSize.Large" />
             <span style="font-size: var(--text-sm);">Loading your records...</span>
         </div>
     }
@@ -44,7 +48,7 @@
         <div style="display: flex; flex-direction: column; gap: var(--space-3);">
             @foreach (var appt in FilteredAppointments)
             {
-                <div style="background-color: var(--card); border: 1px solid var(--border); border-left: 4px solid @GetStatusColor(appt.Status); border-radius: var(--radius); padding: var(--space-4) var(--space-5); transition: transform 0.2s;" onmouseover="this.style.transform='scale(1.01)'" onmouseout="this.style.transform='scale(1)'">
+                <div style="background-color: var(--card); border: 1px solid var(--border); border-left: 4px solid @GetStatusColor(appt.Status); border-radius: var(--radius); padding: var(--space-4) var(--space-5); transition: transform 0.2s;">
 
                     @* HEADER *@
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-3); flex-wrap: wrap; gap: var(--space-2);">
@@ -71,10 +75,6 @@
                             <span style="font-size: var(--text-xs); color: var(--muted-foreground);">Duration: @appt.DurationMinutes mins</span>
                             <span style="font-size: var(--text-sm); font-weight: bold; color: var(--primary);">₱@appt.TotalAmount.ToString("N2")</span>
                         </div>
-
-                        <p style="font-size: 0.65rem; color: var(--muted-foreground); margin: 4px 0 0 0; font-style: italic;">
-                            Ref: Booked on @appt.CreatedAt.ToString("MM/dd/yy h:mm tt")
-                        </p>
                     </div>
                 </div>
             }
@@ -83,22 +83,17 @@
 </div>
 
 @code {
-    [CascadingParameter] private Task<AuthenticationState>? AuthStateTask { get; set; }
-    private List<Appointment>? myAppointments;
+    private List<Appointment> myAppointments = new();
     private bool isLoading = true;
     private bool showAllHistory = false;
 
-    // --- FILTER LOGIC ---
     private IEnumerable<Appointment> FilteredAppointments
     {
         get
         {
             if (myAppointments == null) return Enumerable.Empty<Appointment>();
-
-            // 1. Always show active ones
+            
             var active = myAppointments.Where(a => a.Status == "Pending" || a.Status == "Confirmed");
-
-            // 2. Filter history based on 30-day rule
             var history = myAppointments.Where(a => a.Status == "Completed" || a.Status == "Cancelled");
 
             if (!showAllHistory)
@@ -113,36 +108,37 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (AuthStateTask != null)
+        try
         {
-            var authState = await AuthStateTask;
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
             var user = authState.User;
 
             if (user.Identity?.IsAuthenticated == true)
             {
-                string customerName = user.Identity.Name ?? "User";
+                // We use the Email or Name to find the user's bookings
+                string userName = user.Identity.Name ?? "";
 
-                try
+                if (!string.IsNullOrEmpty(userName))
                 {
-                    var profile = await Http.GetFromJsonAsync<UserProfile>("api/user/profile");
-                    if (profile != null) customerName = $"{profile.FirstName} {profile.LastName}".Trim();
-                }
-                catch { }
-
-                try
-                {
-                    myAppointments = await Http.GetFromJsonAsync<List<Appointment>>($"api/appointments/my-bookings?name={Uri.EscapeDataString(customerName)}");
-                }
-                catch
-                {
-                    myAppointments = new();
+                    myAppointments = await Context.Appointments
+                        .Where(a => a.CustomerName == userName)
+                        .OrderByDescending(a => a.AppointmentDate)
+                        .ToListAsync();
                 }
             }
         }
-        isLoading = false;
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading bookings: {ex.Message}");
+            myAppointments = new List<Appointment>();
+        }
+        finally
+        {
+            isLoading = false;
+        }
     }
 
-    private string GetStatusColor(string status) => status switch
+    private string GetStatusColor(string? status) => status switch
     {
         "Pending" => "#f59e0b",
         "Confirmed" => "#3b82f6",

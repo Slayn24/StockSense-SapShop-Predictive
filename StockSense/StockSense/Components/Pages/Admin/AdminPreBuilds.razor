@@ -1,0 +1,246 @@
+﻿@page "/admin/prebuilds"
+@layout AdminLayout
+@rendermode InteractiveServer
+@using StockSense.Shared
+@using StockSense.Data
+@using StockSense.DTOs
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@inject ApplicationDbContext Context
+@inject NavigationManager NavManager
+
+@attribute [Authorize(Roles = "Employee, Admin")]
+
+<PageTitle>Manage Pre-Build Packages</PageTitle>
+
+<div style="padding: var(--space-6); max-width: 1200px; margin: 0 auto;">
+
+    <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: var(--space-6);">
+        <div>
+            <h1 style="font-size: var(--text-2xl); font-weight: var(--font-bold); color: var(--foreground); margin: 0 0 var(--space-1) 0;">Pre-Build Packages</h1>
+            <p style="font-size: var(--text-sm); color: var(--muted-foreground); margin: 0;">Create and manage guided motor build packages.</p>
+        </div>
+        @* Added type="button" and explicit method call *@
+        <button type="button" @onclick="OpenCreateModal"
+                style="padding: 10px 16px; background-color: var(--primary); color: var(--primary-foreground); border: none; border-radius: var(--radius); font-weight: bold; cursor: pointer; display: flex; align-items: center; gap: 8px;">
+            <LucideIcon Name="plus" Size="16" />
+            Create New Package
+        </button>
+    </div>
+
+    @* --- LIST OF EXISTING PACKAGES --- *@
+    @if (isLoading)
+    {
+        <div style="text-align: center; padding: var(--space-8); color: var(--muted-foreground);">
+            <BbSpinner Size="SpinnerSize.Large" />
+            <p>Loading packages...</p>
+        </div>
+    }
+    else if (!existingPackages.Any())
+    {
+        <div style="text-align: center; padding: var(--space-8); background: var(--card); border: 1px dashed var(--border); border-radius: var(--radius);">
+            <LucideIcon Name="package" Size="32" style="color: var(--muted-foreground); margin-bottom: 8px;" />
+            <p style="color: var(--muted-foreground); margin: 0;">No packages created yet.</p>
+        </div>
+    }
+    else
+    {
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--space-4);">
+            @foreach (var pkg in existingPackages)
+            {
+                <div style="background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4);">
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: var(--space-2);">
+                        <h3 style="font-size: var(--text-lg); font-weight: bold; margin: 0; color: var(--foreground);">@pkg.Name</h3>
+                        @* Calculate total price from included products *@
+                        <span style="font-size: var(--text-sm); font-weight: 900; color: var(--primary);">₱@pkg.IncludedProducts.Sum(p => p.Price).ToString("N0")</span>
+                    </div>
+                    <p style="font-size: var(--text-xs); color: var(--muted-foreground); margin-bottom: var(--space-3);">@pkg.Description</p>
+
+                    <div style="display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: var(--space-3);">
+                        <span style="font-size: 10px; background: var(--muted); padding: 2px 6px; border-radius: 4px; color: var(--foreground);">@pkg.CompatibleBrand</span>
+                        <span style="font-size: 10px; background: var(--muted); padding: 2px 6px; border-radius: 4px; color: var(--foreground);">@pkg.CompatibleModel</span>
+                        <span style="font-size: 10px; background: var(--muted); padding: 2px 6px; border-radius: 4px; color: var(--foreground);">@pkg.TargetCC</span>
+                        <span style="font-size: 10px; background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.3); padding: 2px 6px; border-radius: 4px; color: #3b82f6; font-weight: bold;">+@pkg.EstimatedAddedCC CC</span>
+                    </div>
+
+                    <p style="font-size: 10px; font-weight: bold; text-transform: uppercase; color: var(--muted-foreground); margin: 0 0 4px 0;">Includes @pkg.IncludedProducts.Count Parts:</p>
+                    <ul style="margin: 0; padding-left: 16px; font-size: var(--text-xs); color: var(--muted-foreground);">
+                        @foreach (var part in pkg.IncludedProducts.Take(3))
+                        {
+                            <li>@part.Name</li>
+                        }
+                        @if (pkg.IncludedProducts.Count > 3)
+                        {
+                            <li style="list-style: none; font-style: italic; margin-top: 2px;">+ @(pkg.IncludedProducts.Count - 3) more items</li>
+                        }
+                    </ul>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@* --- CREATE PACKAGE MODAL --- *@
+@if (showCreateModal)
+{
+    <div style="position: fixed; inset: 0; background: rgba(0,0,0,0.8); display: flex; justify-content: center; align-items: center; z-index: 2000; padding: 20px;">
+        <div style="background: var(--card); width: 850px; max-height: 90vh; border-radius: 12px; border: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; box-shadow: var(--shadow-2xl);">
+            
+            <div style="padding: 20px; border-bottom: 1px solid var(--border); background: var(--muted);">
+                <h2 style="margin: 0; font-size: var(--text-xl);">Create Pre-Build Package</h2>
+                <p style="margin: 0; font-size: var(--text-xs); color: var(--muted-foreground);">Combine inventory products into a guided build.</p>
+            </div>
+
+            <div style="flex: 1; overflow-y: auto; padding: 24px;">
+                <div style="display: grid; grid-template-columns: 1fr 1.2fr; gap: 24px;">
+                    @* Left Side Form *@
+                    <div style="display: flex; flex-direction: column; gap: 16px;">
+                        <div>
+                            <label style="font-size: 11px; font-weight: bold; text-transform: uppercase; color: var(--muted-foreground);">Package Name</label>
+                            <input type="text" @bind="newPackage.Name" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--background); color: var(--foreground);" />
+                        </div>
+                        <div>
+                            <label style="font-size: 11px; font-weight: bold; text-transform: uppercase; color: var(--muted-foreground);">Description</label>
+                            <textarea @bind="newPackage.Description" rows="3" style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); resize: none;"></textarea>
+                        </div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                            <input type="text" @bind="newPackage.CompatibleBrand" placeholder="Brand (e.g. Yamaha)" style="padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--background); color: var(--foreground);" />
+                            <input type="text" @bind="newPackage.CompatibleModel" placeholder="Model (e.g. Mio)" style="padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--background); color: var(--foreground);" />
+                        </div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                            <input type="text" @bind="newPackage.TargetCC" placeholder="Target CC" style="padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--background); color: var(--foreground);" />
+                            <input type="number" @bind="newPackage.EstimatedAddedCC" placeholder="Added CC" style="padding: 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--background); color: var(--foreground);" />
+                        </div>
+                    </div>
+
+                    @* Right Side Product Selector *@
+                    <div style="border: 1px solid var(--border); border-radius: 8px; background: var(--background); display: flex; flex-direction: column;">
+                        <div style="padding: 10px; background: var(--muted); font-weight: bold; font-size: 12px; border-bottom: 1px solid var(--border);">Select Parts</div>
+                        <div style="padding: 8px; border-bottom: 1px solid var(--border);">
+                            <input type="text" @bind="productSearchQuery" @bind:event="oninput" placeholder="Search inventory..." style="width:100%; padding: 6px; font-size: 12px; border-radius: 4px; border: 1px solid var(--border); background: var(--card);" />
+                        </div>
+                        <div style="height: 250px; overflow-y: auto; padding: 4px;">
+                            @if (allProducts != null)
+                            {
+                                @foreach (var p in FilteredModalProducts)
+                                {
+                                    var isSel = newPackage.ProductIds.Contains(p.Id);
+                                    <div @onclick="() => ToggleProductSelection(p.Id)" style="padding: 8px; cursor: pointer; border-bottom: 1px solid var(--border); font-size: 12px; background: @(isSel ? "var(--accent)" : "transparent"); display: flex; justify-content: space-between;">
+                                        <span>@p.Name</span>
+                                        <span style="font-weight: bold;">₱@p.Price.ToString("N0")</span>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div style="padding: 20px; border-top: 1px solid var(--border); background: var(--muted); display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-weight: bold;">Total: ₱@CalculateCurrentTotal().ToString("N0")</span>
+                <div style="display: flex; gap: 10px;">
+                    <button @onclick="() => showCreateModal = false" style="padding: 10px 20px; background: transparent; border: 1px solid var(--border); color: var(--foreground); cursor: pointer; border-radius: 6px;">Cancel</button>
+                    <button @onclick="SubmitPackage" style="padding: 10px 20px; background: var(--primary); color: white; border: none; cursor: pointer; border-radius: 6px; font-weight: bold;">Create Package</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool isLoading = true;
+    private bool showCreateModal = false;
+    private string errorMessage = "";
+    private string productSearchQuery = "";
+    private string productCategoryFilter = "All";
+
+    // EXPLICIT NAMESPACE TO FIX AMBIGUITY
+    private List<StockSense.Shared.PreBuildPackage> existingPackages = new();
+    private List<Product>? allProducts;
+    private CreatePreBuildDto newPackage = new();
+
+    private Dictionary<string, Dictionary<string, List<string>>> motorDatabase = new()
+    {
+        { "Yamaha", new() {
+            { "Mio Sporty / Soul", new() { "59mm (150cc)", "63mm (180cc)", "65mm (200cc)" } },
+            { "Mio i125 / M3", new() { "59mm (150cc)", "63mm (180cc)" } },
+            { "Aerox / NMAX v1-v2", new() { "63mm (180cc)", "65mm (200cc)", "66mm+ (Racing)" } },
+            { "Sniper 150/155", new() { "62mm (180cc)", "65mm (200cc)", "Superhead Build" } }
+        }},
+        { "Honda", new() {
+            { "Click 125i/150i", new() { "59mm (150cc)", "61mm (160cc)", "63mm (180cc)" } },
+            { "PCX / ADV 150", new() { "61mm (160cc)", "63mm (180cc)" } },
+            { "PCX / ADV 160", new() { "63mm (180cc)", "65mm (200cc)" } },
+            { "Beat 110", new() { "55mm (130cc)", "59mm (150cc)" } }
+        }},
+        { "Suzuki", new() {
+            { "Raider 150 Carb", new() { "66mm (200cc)", "68mm (220cc)", "Open Spec" } },
+            { "Raider 150 FI", new() { "66mm (200cc)", "68mm (220cc)" } },
+            { "Smash / Skydrive", new() { "59mm (150cc)", "63mm (180cc)" } }
+        }}
+    };
+
+    protected override async Task OnInitializedAsync() => await LoadData();
+
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            allProducts = await Context.Products.AsNoTracking().ToListAsync();
+            existingPackages = await Context.PreBuildPackages
+                .Include(p => p.IncludedProducts)
+                .AsNoTracking()
+                .ToListAsync();
+        }
+        catch (Exception ex) { Console.WriteLine(ex.Message); }
+        finally { isLoading = false; }
+    }
+
+    private void OpenCreateModal()
+    {
+        newPackage = new CreatePreBuildDto();
+        showCreateModal = true;
+        StateHasChanged(); // FORCE UI REFRESH
+    }
+
+    private void ToggleProductSelection(int productId)
+    {
+        if (newPackage.ProductIds.Contains(productId))
+            newPackage.ProductIds.Remove(productId);
+        else
+            newPackage.ProductIds.Add(productId);
+    }
+
+    private decimal CalculateCurrentTotal() => allProducts?.Where(p => newPackage.ProductIds.Contains(p.Id)).Sum(p => p.Price) ?? 0;
+
+    private IEnumerable<Product> FilteredModalProducts => allProducts?
+        .Where(p => (string.IsNullOrWhiteSpace(productSearchQuery) || p.Name.Contains(productSearchQuery, StringComparison.OrdinalIgnoreCase)))
+        .OrderBy(p => p.Name) ?? Enumerable.Empty<Product>();
+
+    private async Task SubmitPackage()
+    {
+        if (string.IsNullOrWhiteSpace(newPackage.Name)) return;
+
+        try
+        {
+            var selectedProducts = await Context.Products.Where(p => newPackage.ProductIds.Contains(p.Id)).ToListAsync();
+            var entity = new StockSense.Shared.PreBuildPackage
+            {
+                Name = newPackage.Name,
+                Description = newPackage.Description,
+                CompatibleBrand = newPackage.CompatibleBrand,
+                CompatibleModel = newPackage.CompatibleModel,
+                TargetCC = newPackage.TargetCC,
+                EstimatedAddedCC = newPackage.EstimatedAddedCC,
+                IncludedProducts = selectedProducts
+            };
+
+            Context.PreBuildPackages.Add(entity);
+            await Context.SaveChangesAsync();
+            showCreateModal = false;
+            await LoadData();
+        }
+        catch (Exception ex) { Console.WriteLine(ex.Message); }
+    }
+}

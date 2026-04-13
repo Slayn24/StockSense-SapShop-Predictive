@@ -1,10 +1,14 @@
 ﻿@page "/admin/management"
 @layout AdminLayout
-@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
+@rendermode InteractiveServer
 @using StockSense.shared
-@using System.Net.Http.Json
+@using StockSense.Data
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Identity
 @using Microsoft.AspNetCore.Authorization
-@inject HttpClient Http
+@inject NavigationManager NavManager
+@inject ApplicationDbContext Context
+@inject UserManager<ApplicationUser> UserManager
 
 @attribute [Authorize(Roles = "Admin")]
 
@@ -16,7 +20,7 @@
         <p style="font-size: var(--text-sm); color: var(--muted-foreground); margin: 0;">Manage users, employee roles, and shop mechanics.</p>
     </div>
 
-    @* --- TABS & FILTERS --- *@
+    @* --- TABS --- *@
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-4); gap: var(--space-4);">
         <div style="display: flex; gap: var(--space-2);">
             <button @onclick='() => currentTab = "Users"'
@@ -44,7 +48,6 @@
     </div>
 
     <div style="background-color: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4);">
-
         @if (currentTab == "Users")
         {
             <div style="display: flex; justify-content: flex-end; margin-bottom: var(--space-4);">
@@ -147,16 +150,13 @@
     </div>
 </div>
 
-@* --- DELETE CONFIRMATION MODAL --- *@
+@* --- MODALS --- *@
 @if (pendingDeleteTarget != null)
 {
     <div style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); display: flex; justify-content: center; align-items: center; z-index: 2000;">
-        <div style="background: var(--card); width: 380px; padding: 24px; border-radius: 12px; border: 1px solid var(--border); text-align: center; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);">
-            <h3 style="color: var(--foreground); margin: 0 0 8px 0;">Are you sure?</h3>
-            <p style="color: var(--muted-foreground); font-size: 0.9rem; line-height: 1.5;">
-                You are about to delete <strong>@pendingDeleteName</strong>. This action is permanent and cannot be reversed.
-            </p>
-
+        <div style="background: var(--card); width: 380px; padding: 24px; border-radius: 12px; border: 1px solid var(--border); text-align: center;">
+            <h3 style="color: var(--foreground); margin-bottom: 8px;">Are you sure?</h3>
+            <p style="color: var(--muted-foreground); font-size: 0.9rem;">You are about to delete <strong>@pendingDeleteName</strong>.</p>
             <div style="display: flex; gap: 12px; margin-top: 24px;">
                 <button @onclick="ExecuteDelete" style="flex: 1; padding: 12px; background: #f44336; color: white; border: none; border-radius: var(--radius); font-weight: bold; cursor: pointer;">Delete Now</button>
                 <button @onclick="() => pendingDeleteTarget = null" style="flex: 1; padding: 12px; background: var(--secondary); color: var(--foreground); border: none; border-radius: var(--radius); font-weight: bold; cursor: pointer;">Cancel</button>
@@ -165,7 +165,6 @@
     </div>
 }
 
-@* --- ADD EMPLOYEE MODAL --- *@
 @if (showEmployeeModal)
 {
     <div style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); display: flex; justify-content: center; align-items: center; z-index: 1000;">
@@ -193,7 +192,6 @@
     </div>
 }
 
-@* --- ADD MECHANIC MODAL --- *@
 @if (showMechanicModal)
 {
     <div style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); display: flex; justify-content: center; align-items: center; z-index: 1000;">
@@ -211,21 +209,18 @@
 @code {
     private string currentTab = "Users";
     private string roleFilter = "All";
-
     private List<UserDto>? users;
-    private List<Mechanic>? mechanics;
-
+    private List<StockSense.shared.Mechanic>? mechanics;
     private object? pendingDeleteTarget;
     private string pendingDeleteName = "";
-
-    private IEnumerable<UserDto> FilteredUsers => users?
-        .Where(u => roleFilter == "All" || u.Role.Equals(roleFilter, StringComparison.OrdinalIgnoreCase)) ?? Enumerable.Empty<UserDto>();
-
     private bool showEmployeeModal = false;
     private bool showMechanicModal = false;
     private string modalError = "";
     private CreateEmployeeDto newEmp = new();
     private string newMechanicName = "";
+
+    private IEnumerable<UserDto> FilteredUsers => users?
+        .Where(u => roleFilter == "All" || u.Role.Equals(roleFilter, StringComparison.OrdinalIgnoreCase)) ?? Enumerable.Empty<UserDto>();
 
     protected override async Task OnInitializedAsync()
     {
@@ -233,8 +228,29 @@
         await LoadMechanics();
     }
 
-    private async Task LoadUsers() => users = await Http.GetFromJsonAsync<List<UserDto>>("api/admin/users");
-    private async Task LoadMechanics() => mechanics = await Http.GetFromJsonAsync<List<Mechanic>>("api/mechanics/all");
+    private async Task LoadUsers()
+    {
+        var dbUsers = await UserManager.Users.ToListAsync();
+        var dtoList = new List<UserDto>();
+        foreach (var u in dbUsers)
+        {
+            var roles = await UserManager.GetRolesAsync(u);
+            dtoList.Add(new UserDto
+            {
+                Id = u.Id,
+                Email = u.Email ?? "",
+                FullName = string.IsNullOrWhiteSpace(u.FirstName) ? u.Email ?? "User" : $"{u.FirstName} {u.LastName}",
+                Role = roles.FirstOrDefault() ?? "Customer",
+                IsBlocked = u.LockoutEnd.HasValue && u.LockoutEnd.Value > DateTimeOffset.UtcNow
+            });
+        }
+        users = dtoList;
+    }
+
+    private async Task LoadMechanics()
+    {
+        mechanics = await Context.Mechanics.AsNoTracking().ToListAsync();
+    }
 
     private void ConfirmDelete(object target, string name)
     {
@@ -246,13 +262,15 @@
     {
         if (pendingDeleteTarget is UserDto user)
         {
-            var res = await Http.DeleteAsync($"api/admin/users/{user.Id}");
-            if (res.IsSuccessStatusCode) await LoadUsers();
+            var u = await UserManager.FindByIdAsync(user.Id);
+            if (u != null) await UserManager.DeleteAsync(u);
+            await LoadUsers();
         }
-        else if (pendingDeleteTarget is Mechanic mech)
+        else if (pendingDeleteTarget is StockSense.shared.Mechanic mech)
         {
-            var res = await Http.DeleteAsync($"api/mechanics/{mech.Id}");
-            if (res.IsSuccessStatusCode) await LoadMechanics();
+            var m = await Context.Mechanics.FindAsync(mech.Id);
+            if (m != null) { Context.Mechanics.Remove(m); await Context.SaveChangesAsync(); }
+            await LoadMechanics();
         }
         pendingDeleteTarget = null;
     }
@@ -260,14 +278,24 @@
     private async Task ChangeUserRole(UserDto user, string? newRole)
     {
         if (string.IsNullOrEmpty(newRole)) return;
-        await Http.PostAsJsonAsync($"api/admin/change-role", new { UserId = user.Id, NewRole = newRole });
-        user.Role = newRole;
+        var u = await UserManager.FindByIdAsync(user.Id);
+        if (u != null)
+        {
+            var currentRoles = await UserManager.GetRolesAsync(u);
+            await UserManager.RemoveFromRolesAsync(u, currentRoles);
+            await UserManager.AddToRoleAsync(u, newRole);
+            user.Role = newRole;
+        }
     }
 
     private async Task ToggleBlockUser(UserDto user)
     {
-        var response = await Http.PostAsync($"api/admin/toggle-block/{user.Id}", null);
-        if (response.IsSuccessStatusCode) user.IsBlocked = !user.IsBlocked;
+        var u = await UserManager.FindByIdAsync(user.Id);
+        if (u != null)
+        {
+            await UserManager.SetLockoutEndDateAsync(u, user.IsBlocked ? null : DateTimeOffset.MaxValue);
+            user.IsBlocked = !user.IsBlocked;
+        }
     }
 
     private void OpenEmployeeModal() { newEmp = new() { Role = "Employee" }; modalError = ""; showEmployeeModal = true; }
@@ -275,9 +303,15 @@
     private async Task CreateEmployee()
     {
         modalError = "";
-        var response = await Http.PostAsJsonAsync("api/admin/create-employee", newEmp);
-        if (response.IsSuccessStatusCode) { showEmployeeModal = false; await LoadUsers(); }
-        else { modalError = await response.Content.ReadAsStringAsync(); }
+        var newUser = new ApplicationUser { UserName = newEmp.Email, Email = newEmp.Email, FirstName = newEmp.FirstName, LastName = newEmp.LastName, EmailConfirmed = true };
+        var result = await UserManager.CreateAsync(newUser, newEmp.Password);
+        if (result.Succeeded)
+        {
+            await UserManager.AddToRoleAsync(newUser, newEmp.Role);
+            showEmployeeModal = false;
+            await LoadUsers();
+        }
+        else modalError = string.Join(", ", result.Errors.Select(e => e.Description));
     }
 
     private void OpenMechanicModal() { newMechanicName = ""; showMechanicModal = true; }
@@ -285,14 +319,20 @@
     private async Task CreateMechanic()
     {
         if (string.IsNullOrWhiteSpace(newMechanicName)) return;
-        await Http.PostAsJsonAsync("api/mechanics", new Mechanic { Name = newMechanicName, IsActive = true });
+        Context.Mechanics.Add(new StockSense.shared.Mechanic { Name = newMechanicName, IsActive = true });
+        await Context.SaveChangesAsync();
         showMechanicModal = false;
         await LoadMechanics();
     }
 
-    private async Task ToggleMechanic(Mechanic mech)
+    private async Task ToggleMechanic(StockSense.shared.Mechanic mech)
     {
-        mech.IsActive = !mech.IsActive;
-        await Http.PutAsJsonAsync($"api/mechanics/{mech.Id}", mech);
+        var dbMech = await Context.Mechanics.FindAsync(mech.Id);
+        if (dbMech != null)
+        {
+            dbMech.IsActive = !dbMech.IsActive;
+            await Context.SaveChangesAsync();
+            await LoadMechanics();
+        }
     }
 }

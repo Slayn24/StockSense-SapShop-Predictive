@@ -34,6 +34,8 @@ namespace StockSense.Shared
         public int SupplierId { get; set; }
         public virtual Supplier Supplier { get; set; } = null!;
 
+
+
         [JsonIgnore]
         public List<PreBuildPackage> PreBuildPackages { get; set; } = new();
     }

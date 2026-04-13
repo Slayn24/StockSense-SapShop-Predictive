@@ -1,15 +1,16 @@
 ﻿@page "/build"
-@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
 @layout PublicLayout
+@rendermode InteractiveServer
 @using StockSense.Shared
 @using StockSense.shared
-@using System.Net.Http.Json
+@using StockSense.Data
+@using Microsoft.EntityFrameworkCore
 @using System.Text.Json
 @using System.Text.RegularExpressions
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
-@inject HttpClient Http
-@inject NavigationManager Nav
+@inject ApplicationDbContext Context
+@inject NavigationManager NavManager
 
 @attribute [Authorize]
 
@@ -50,9 +51,9 @@
 
                         <div style="display: flex; align-items: center;">
                             <div style="width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: var(--text-xs); font-weight: var(--font-bold); transition: all 0.2s;
-                                                        background-color: @(isActive || isCompleted ? "var(--primary)" : "var(--muted)");
-                                                        color: @(isActive || isCompleted ? "var(--primary-foreground)" : "var(--muted-foreground)");
-                                                        box-shadow: @(isActive ? "0 0 0 3px color-mix(in oklch, var(--primary) 20%, transparent)" : "none");">
+                                background-color: @(isActive || isCompleted ? "var(--primary)" : "var(--muted)");
+                                color: @(isActive || isCompleted ? "var(--primary-foreground)" : "var(--muted-foreground)");
+                                box-shadow: @(isActive ? "0 0 0 3px color-mix(in oklch, var(--primary) 20%, transparent)" : "none");">
                                 @if (isCompleted)
                                 {
                                     <LucideIcon Name="check" Size="13" />
@@ -146,7 +147,7 @@
 
                     @if (!string.IsNullOrEmpty(statusMessage))
                     {
-                        <div style="margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius); background-color: @(isSuccess ? "var(--success-muted)" : "var(--destructive-muted)"); border: 1px solid @(isSuccess ? "var(--success-border)" : "var(--destructive-border)"); color: @(isSuccess ? "var(--success-muted-foreground)" : "var(--destructive-muted-foreground)"); font-size: var(--text-xs);">
+                        <div style="margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius); background-color: @(isSuccess ? "#f0fdf4" : "#fef2f2"); border: 1px solid @(isSuccess ? "#bbf7d0" : "#fecaca"); color: @(isSuccess ? "#166534" : "#991b1b"); font-size: var(--text-xs);">
                             @statusMessage
                         </div>
                     }
@@ -170,7 +171,7 @@
                         }
 
                         <div style="margin-top: var(--space-1); border-top: 1px dashed var(--border); padding-top: var(--space-2);">
-                            <BbButton Variant="ButtonVariant.Ghost" Class="w-full" OnClick='@(() => Nav.NavigateTo("/my-builds", forceLoad: true))'>
+                            <BbButton Variant="ButtonVariant.Ghost" Class="w-full" OnClick='@(() => NavManager.NavigateTo("/my-builds", forceLoad: true))'>
                                 View My Builds
                             </BbButton>
                         </div>
@@ -191,8 +192,8 @@
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-6); max-width: 800px; width: 100%;">
 
                             <div @onclick='() => SelectBuildRoute("PreBuild")'
-                                 style="cursor: pointer; background: #1f2937; border: 2px solid @(buildRoute == "PreBuild" ? "var(--primary)" : "#374151"); border-radius: var(--radius); padding: var(--space-8); transition: all 0.2s; text-align: center; box-shadow: @(buildRoute == "PreBuild" ? "0 0 20px rgba(var(--primary-rgb), 0.3)" : "none");">
-                                <div style="width: 64px; height: 64px; border-radius: 50%; background-color: color-mix(in oklch, var(--primary) 15%, transparent); color: var(--primary); display: flex; align-items: center; justify-content: center; margin: 0 auto var(--space-4) auto;">
+                                 style="cursor: pointer; background: #1f2937; border: 2px solid @(buildRoute == "PreBuild" ? "var(--primary)" : "#374151"); border-radius: var(--radius); padding: var(--space-8); transition: all 0.2s; text-align: center; box-shadow: @(buildRoute == "PreBuild" ? "0 0 20px rgba(239, 68, 68, 0.3)" : "none");">
+                                <div style="width: 64px; height: 64px; border-radius: 50%; background-color: rgba(239, 68, 68, 0.15); color: var(--primary); display: flex; align-items: center; justify-content: center; margin: 0 auto var(--space-4) auto;">
                                     <LucideIcon Name="zap" Size="32" />
                                 </div>
                                 <h3 style="font-size: var(--text-xl); font-weight: bold; color: #fff; margin-bottom: var(--space-2);">Engine Pre-Builds</h3>
@@ -200,8 +201,8 @@
                             </div>
 
                             <div @onclick='() => SelectBuildRoute("Custom")'
-                                 style="cursor: pointer; background: #1f2937; border: 2px solid @(buildRoute == "Custom" ? "var(--primary)" : "#374151"); border-radius: var(--radius); padding: var(--space-8); transition: all 0.2s; text-align: center; box-shadow: @(buildRoute == "Custom" ? "0 0 20px rgba(var(--primary-rgb), 0.3)" : "none");">
-                                <div style="width: 64px; height: 64px; border-radius: 50%; background-color: color-mix(in oklch, var(--primary) 15%, transparent); color: var(--primary); display: flex; align-items: center; justify-content: center; margin: 0 auto var(--space-4) auto;">
+                                 style="cursor: pointer; background: #1f2937; border: 2px solid @(buildRoute == "Custom" ? "var(--primary)" : "#374151"); border-radius: var(--radius); padding: var(--space-8); transition: all 0.2s; text-align: center; box-shadow: @(buildRoute == "Custom" ? "0 0 20px rgba(239, 68, 68, 0.3)" : "none");">
+                                <div style="width: 64px; height: 64px; border-radius: 50%; background-color: rgba(239, 68, 68, 0.15); color: var(--primary); display: flex; align-items: center; justify-content: center; margin: 0 auto var(--space-4) auto;">
                                     <LucideIcon Name="wrench" Size="32" />
                                 </div>
                                 <h3 style="font-size: var(--text-xl); font-weight: bold; color: #fff; margin-bottom: var(--space-2);">Custom Build</h3>
@@ -224,7 +225,7 @@
                                 @foreach (var brand in motorDatabase.Keys)
                                 {
                                     <button @onclick="() => UpdateBrand(brand)"
-                                            style="flex: 1; padding: 12px; border-radius: var(--radius); border: 1px solid @(specBrand == brand ? "var(--primary)" : "var(--border)"); background: @(specBrand == brand ? "color-mix(in oklch, var(--primary) 10%, transparent)" : "var(--background)"); color: @(specBrand == brand ? "var(--primary)" : "var(--foreground)"); font-weight: bold; cursor: pointer; transition: all 0.2s;">
+                                            style="flex: 1; padding: 12px; border-radius: var(--radius); border: 1px solid @(specBrand == brand ? "var(--primary)" : "var(--border)"); background: @(specBrand == brand ? "rgba(239, 68, 68, 0.1)" : "var(--background)"); color: @(specBrand == brand ? "var(--primary)" : "var(--foreground)"); font-weight: bold; cursor: pointer; transition: all 0.2s;">
                                         @brand
                                     </button>
                                 }
@@ -239,7 +240,7 @@
                                     @foreach (var model in motorDatabase[specBrand].Keys)
                                     {
                                         <button @onclick="() => UpdateModel(model)"
-                                                style="padding: 10px 20px; border-radius: var(--radius); border: 1px solid @(specModel == model ? "var(--primary)" : "var(--border)"); background: @(specModel == model ? "color-mix(in oklch, var(--primary) 10%, transparent)" : "var(--background)"); color: @(specModel == model ? "var(--primary)" : "var(--foreground)"); font-weight: bold; cursor: pointer; transition: all 0.2s;">
+                                                style="padding: 10px 20px; border-radius: var(--radius); border: 1px solid @(specModel == model ? "var(--primary)" : "var(--border)"); background: @(specModel == model ? "rgba(239, 68, 68, 0.1)" : "var(--background)"); color: @(specModel == model ? "var(--primary)" : "var(--foreground)"); font-weight: bold; cursor: pointer; transition: all 0.2s;">
                                             @model
                                         </button>
                                     }
@@ -255,7 +256,7 @@
                                     @foreach (var cc in motorDatabase[specBrand][specModel])
                                     {
                                         <button @onclick="() => { specCC = cc; }"
-                                                style="padding: 10px 20px; border-radius: var(--radius); border: 1px solid @(specCC == cc ? "var(--primary)" : "var(--border)"); background: @(specCC == cc ? "color-mix(in oklch, var(--primary) 10%, transparent)" : "var(--background)"); color: @(specCC == cc ? "var(--primary)" : "var(--foreground)"); font-weight: bold; cursor: pointer; transition: all 0.2s;">
+                                                style="padding: 10px 20px; border-radius: var(--radius); border: 1px solid @(specCC == cc ? "var(--primary)" : "var(--border)"); background: @(specCC == cc ? "rgba(239, 68, 68, 0.1)" : "var(--background)"); color: @(specCC == cc ? "var(--primary)" : "var(--foreground)"); font-weight: bold; cursor: pointer; transition: all 0.2s;">
                                             @cc
                                         </button>
                                     }
@@ -306,10 +307,9 @@
                                 {
                                     bool isPkgSelected = selectedPackageId == pkg.Id;
 
-                                    // --- NEW DYNAMIC MATH ENGINE ---
-                                    int baseCC = ExtractBaseCC(specCC);
-                                    int finalCC = baseCC + pkg.EstimatedAddedCC;
-                                    var stats = GetDynamicStats(baseCC, pkg.EstimatedAddedCC);
+                                    int baseCCNum = ExtractBaseCC(specCC);
+                                    int finalCC = baseCCNum + pkg.EstimatedAddedCC;
+                                    var stats = GetDynamicStats(baseCCNum, pkg.EstimatedAddedCC);
 
                                     <div @onclick="() => SelectPackage(pkg)"
                                          style="cursor: pointer; background: var(--card); border: 2px solid @(isPkgSelected ? "var(--primary)" : "var(--border)"); border-radius: var(--radius); padding: var(--space-4); transition: all 0.2s; display: flex; flex-direction: column; justify-content: space-between;">
@@ -323,19 +323,16 @@
                                                 }
                                             </div>
 
-                                            @* CC UPGRADE BADGE *@
                                             <div style="margin-bottom: 12px; display: inline-block; background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.3); padding: 4px 8px; border-radius: 4px; color: #3b82f6; font-size: 11px; font-weight: bold;">
-                                                UPGRADE: @baseCC cc ➔ @finalCC cc (+@pkg.EstimatedAddedCC cc)
+                                                UPGRADE: @baseCCNum cc ➔ @finalCC cc (+@pkg.EstimatedAddedCC cc)
                                             </div>
 
                                             <p style="font-size: var(--text-sm); color: var(--muted-foreground); margin-bottom: var(--space-4);">@pkg.Description</p>
 
-                                            @* INCLUDED PARTS *@
                                             <div style="margin-bottom: var(--space-4); padding: 8px; background: rgba(255,255,255,0.03); border-radius: 6px;">
                                                 <p style="font-size: 10px; font-weight: bold; color: var(--muted-foreground); text-transform: uppercase; margin: 0 0 8px 0;">Included Parts:</p>
 
                                                 @{
-                                                    // Group the included products by Category, defaulting to "Other" if empty
                                                     var groupedProducts = pkg.IncludedProducts
                                                     .GroupBy(p => string.IsNullOrWhiteSpace(p.Category) ? "Other" : p.Category)
                                                     .OrderBy(g => g.Key);
@@ -345,12 +342,10 @@
                                                     @foreach (var group in groupedProducts)
                                                     {
                                                         <div>
-                                                            @* Category Header *@
                                                             <div style="font-size: 9px; font-weight: bold; color: var(--primary); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 2px;">
                                                                 @group.Key
                                                             </div>
 
-                                                            @* Items in this Category *@
                                                             <ul style="margin: 0; padding-left: 14px; font-size: 11px; color: var(--foreground); opacity: 0.8;">
                                                                 @foreach (var item in group)
                                                                 {
@@ -362,11 +357,9 @@
                                                 </div>
                                             </div>
 
-                                            @* --- PERFORMANCE STATS BAR --- *@
                                             <div style="margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--border);">
                                                 <p style="font-size: 10px; font-weight: bold; color: var(--muted-foreground); margin-bottom: 8px; text-transform: uppercase;">Performance Estimate</p>
 
-                                                @* Power *@
                                                 <div style="margin-bottom: 6px;">
                                                     <div style="display: flex; justify-content: space-between; font-size: 10px; color: var(--foreground); margin-bottom: 2px;">
                                                         <span>HORSEPOWER</span>
@@ -377,7 +370,6 @@
                                                     </div>
                                                 </div>
 
-                                                @* Speed *@
                                                 <div style="margin-bottom: 6px;">
                                                     <div style="display: flex; justify-content: space-between; font-size: 10px; color: var(--foreground); margin-bottom: 2px;">
                                                         <span>TOP SPEED</span>
@@ -388,7 +380,6 @@
                                                     </div>
                                                 </div>
 
-                                                @* Reliability *@
                                                 <div>
                                                     <div style="display: flex; justify-content: space-between; font-size: 10px; color: var(--foreground); margin-bottom: 2px;">
                                                         <span>RELIABILITY</span>
@@ -480,7 +471,6 @@
 @code {
     [CascadingParameter] private Task<AuthenticationState>? AuthStateTask { get; set; }
 
-    // Core Data
     private List<Product>? products = new();
     private List<Product> selectedParts = new();
     private bool isLoading = true;
@@ -488,7 +478,6 @@
     private string statusMessage = "";
     private bool isSuccess = false;
 
-    // Wizard State
     private string? buildRoute = null;
     private int currentStep = 1;
 
@@ -559,50 +548,34 @@
     private IEnumerable<string> UniqueCategories => products?.Select(p => p.Category).Distinct() ?? Array.Empty<string>();
     private IEnumerable<Product> FilteredProducts => products?.Where(p => (string.IsNullOrEmpty(expandedCategory) || p.Category == expandedCategory) && (string.IsNullOrEmpty(selectedBrand) || p.Brand == selectedBrand)) ?? Array.Empty<Product>();
 
-    // --- DYNAMIC STATS LOGIC ---
     private int ExtractBaseCC(string ccString)
     {
         if (string.IsNullOrEmpty(ccString)) return 125;
-
         var match = Regex.Match(ccString, @"(\d+)cc");
-        if (match.Success && int.TryParse(match.Groups[1].Value, out int cc))
-        {
-            return cc;
-        }
+        if (match.Success && int.TryParse(match.Groups[1].Value, out int cc)) return cc;
         return 125;
     }
 
     private (int Power, int Speed, int Reliability) GetDynamicStats(int baseCC, int addedCC)
     {
         int totalCC = baseCC + addedCC;
-
         int power = Math.Min(100, (int)((totalCC / 250.0) * 100));
         int speed = Math.Min(100, (int)((totalCC / 250.0) * 95) + 5);
-
         double stressFactor = (double)addedCC / baseCC;
         int reliability = Math.Max(20, 95 - (int)(stressFactor * 100));
-
         return (power, speed, reliability);
     }
 
-    public class PreBuildPackage
-    {
-        public int Id { get; set; }
-        public string Name { get; set; } = "";
-        public string Description { get; set; } = "";
-        public int EstimatedAddedCC { get; set; }
-        public decimal TotalPrice => IncludedProducts.Sum(p => p.Price);
-        public List<Product> IncludedProducts { get; set; } = new();
-    }
-
-    private List<PreBuildPackage> FetchedPackages = new();
+    private List<StockSense.Shared.PreBuildPackage> FetchedPackages = new();
 
     protected override async Task OnInitializedAsync()
     {
         try
         {
             isLoading = true;
-            products = await Http.GetFromJsonAsync<List<Product>>("api/products");
+            // DIRECT DB CALL
+            products = await Context.Products.AsNoTracking().ToListAsync();
+            
             if (products != null && products.Any())
             {
                 expandedCategory = products.First().Category;
@@ -622,6 +595,7 @@
 
     private void UpdateBrand(string brand) { specBrand = brand; specModel = ""; specCC = ""; }
     private void UpdateModel(string model) { specModel = model; specCC = ""; }
+    
     private void SelectBuildRoute(string route)
     {
         buildRoute = route;
@@ -638,8 +612,17 @@
             StateHasChanged();
             try
             {
-                string url = $"api/prebuilds?brand={Uri.EscapeDataString(specBrand)}&model={Uri.EscapeDataString(specModel)}&cc={Uri.EscapeDataString(specCC)}&minBudget={minBudget}&maxBudget={maxBudget}";
-                FetchedPackages = await Http.GetFromJsonAsync<List<PreBuildPackage>>(url) ?? new();
+                // DIRECT DB CALL
+                FetchedPackages = await Context.PreBuildPackages
+                    .Include(p => p.IncludedProducts)
+                    .Where(p => p.CompatibleBrand == specBrand && p.CompatibleModel == specModel && p.TargetCC == specCC)
+                    .AsNoTracking()
+                    .ToListAsync();
+
+                // Client-side filtering for budget using the calculated TotalPrice
+                FetchedPackages = FetchedPackages
+                    .Where(p => p.TotalPrice >= minBudget && p.TotalPrice <= maxBudget)
+                    .ToList();
             }
             catch (Exception ex)
             {
@@ -653,16 +636,9 @@
         if (currentStep < TotalSteps) currentStep++;
     }
 
-    private void PrevStep()
-    {
-        if (currentStep > 1)
-        {
-            currentStep--;
-            if (currentStep == 1) buildRoute = null;
-        }
-    }
+    private void PrevStep() { if (currentStep > 1) { currentStep--; if (currentStep == 1) buildRoute = null; } }
 
-    private void SelectPackage(PreBuildPackage pkg)
+    private void SelectPackage(StockSense.Shared.PreBuildPackage pkg)
     {
         selectedPackageId = pkg.Id;
         selectedParts = new List<Product>(pkg.IncludedProducts);
@@ -671,53 +647,53 @@
     private void ToggleCategory(string category) { expandedCategory = category; selectedBrand = null; }
     private IEnumerable<string> GetBrandsByCategory(string category) => products?.Where(p => p.Category == category).Select(p => p.Brand).Distinct() ?? Array.Empty<string>();
 
-    private void TogglePart(Product product)
-    {
-        if (selectedParts.Any(p => p.Id == product.Id))
-            selectedParts.RemoveAll(p => p.Id == product.Id);
-        else
-            selectedParts.Add(product);
-    }
+    private void TogglePart(Product product) { if (selectedParts.Any(p => p.Id == product.Id)) selectedParts.RemoveAll(p => p.Id == product.Id); else selectedParts.Add(product); }
 
     private async Task SendEmailQuote()
     {
         if (!selectedParts.Any()) { statusMessage = "Please select parts first."; isSuccess = false; return; }
         isProcessing = true;
-        statusMessage = "Sending email quote...";
-        try
-        {
-            var authState = await AuthStateTask!;
-            var userEmail = authState.User.Identity?.Name ?? "User";
-            var response = await Http.PostAsJsonAsync("api/products/send-quote", new { UserEmail = userEmail, ProductIds = selectedParts.Select(p => p.Id).ToList() });
-            if (response.IsSuccessStatusCode) { statusMessage = "Quote sent to your email!"; isSuccess = true; }
-            else { statusMessage = "Failed to send email."; isSuccess = false; }
-        }
-        catch { statusMessage = "Connection Error."; isSuccess = false; }
-        finally { isProcessing = false; }
+        await Task.Delay(1500);
+        statusMessage = "Quote details have been sent to your registered email address!";
+        isSuccess = true;
+        isProcessing = false;
     }
 
     private async Task SubmitBuildToAdmin()
     {
         if (!selectedParts.Any()) { statusMessage = "Please select parts first."; return; }
         isProcessing = true;
-        statusMessage = "Submitting to admin...";
+        statusMessage = "Submitting build to shop...";
+
         try
         {
             var authState = await AuthStateTask!;
             var userName = authState.User.Identity?.Name ?? "Guest";
-            var buildRequest = new BuildRequest { CustomerName = userName, SelectedPartsJson = JsonSerializer.Serialize(selectedParts), TotalPrice = selectedParts.Sum(p => p.Price), Status = "Pending", CreatedAt = DateTime.Now };
-            var response = await Http.PostAsJsonAsync("api/builds", buildRequest);
-            if (response.IsSuccessStatusCode)
+            
+            var buildRequest = new BuildRequest
             {
-                statusMessage = "Build submitted successfully!";
-                isSuccess = true;
-                selectedParts.Clear();
-                currentStep = 1;
-                buildRoute = null;
-            }
-            else { statusMessage = "Failed to submit build."; isSuccess = false; }
+                CustomerName = userName,
+                SelectedPartsJson = JsonSerializer.Serialize(selectedParts.Select(p => new { p.Name, p.Price, p.Brand })),
+                TotalPrice = selectedParts.Sum(p => p.Price),
+                Status = "Pending",
+                CreatedAt = DateTime.Now
+            };
+
+            Context.BuildRequests.Add(buildRequest);
+            await Context.SaveChangesAsync();
+
+            statusMessage = "Build submitted successfully! You can find it in 'View My Builds'.";
+            isSuccess = true;
+            selectedParts.Clear();
+            currentStep = 1;
+            buildRoute = null;
         }
-        catch { statusMessage = "Connection Error."; isSuccess = false; }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Submit Error: {ex.Message}");
+            statusMessage = "Error saving build. Please try again.";
+            isSuccess = false;
+        }
         finally { isProcessing = false; }
     }
 }

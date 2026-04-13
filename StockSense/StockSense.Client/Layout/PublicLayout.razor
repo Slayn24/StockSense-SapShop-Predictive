@@ -1,12 +1,14 @@
-﻿@using BlazorBlueprint.Primitives.Services
-@inherits LayoutComponentBase
+﻿@inherits LayoutComponentBase
+@using BlazorBlueprint.Primitives
+@using BlazorBlueprint.Components
 
 <div style="display: flex; flex-direction: column; height: 100vh;">
-    <PublicNav @rendermode="InteractiveWebAssembly" />
+    <PublicNav @rendermode="InteractiveServer" />
+    
     <main style="flex: 1; overflow: auto; display: flex; flex-direction: column;">
         @Body
     </main>
 </div>
 
-@* Add the render mode here so it matches the interactivity of your appointment page! *@
-<BbPortalHost @rendermode="InteractiveWebAssembly" />
+@* Replaced BbPortalHost with our new bug-free wrapper *@
+<InteractivePortal />

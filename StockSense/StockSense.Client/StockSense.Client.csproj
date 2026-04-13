@@ -21,4 +21,8 @@
     <ProjectReference Include="..\..\StockSense.shared\StockSense.shared.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Folder Include="Pages\Admin\" />
+  </ItemGroup>
+
 </Project>

@@ -1,0 +1,446 @@
+﻿@page "/appointment"
+@layout PublicLayout
+@rendermode InteractiveServer
+@using System.Net.Http.Json
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using StockSense.Shared
+@using StockSense.shared
+@using StockSense.Data
+@inject ApplicationDbContext Context
+@inject NavigationManager NavigationManager
+
+@attribute [Authorize]
+
+<PageTitle>Book Appointment</PageTitle>
+
+<AuthorizeView>
+    <Authorized>
+        @if (isLoading)
+        {
+            <div style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background-color: var(--background); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 9999; gap: var(--space-4);">
+                <BbSpinner Size="SpinnerSize.Large" />
+                <div style="display: flex; flex-direction: column; align-items: center; gap: var(--space-1);">
+                    <span style="font-weight: 800; font-style: italic; font-size: 1.5rem; color: var(--primary); letter-spacing: 0.05em;">SAP<br />SHOP</span>
+                    <p style="color: var(--muted-foreground); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.1em; margin: 0;">Syncing with Server...</p>
+                </div>
+            </div>
+        }
+
+        <div class="appt-layout" style="display: @(isLoading ? "none" : "flex"); height: calc(100vh - 3.5rem); overflow: hidden; animation: fadeIn 0.4s ease-in;">
+            
+            @* --- LEFT SIDEBAR --- *@
+            <div class="appt-sidebar" style="width: 300px; flex-shrink: 0; display: flex; flex-direction: column; background-color: var(--card); border-right: 1px solid var(--border); overflow: hidden;">
+                <div style="padding: var(--space-4); border-bottom: 1px solid var(--border); flex-shrink: 0;">
+                    <h2 style="font-size: var(--text-lg); font-weight: var(--font-bold); color: var(--foreground); margin: 0 0 var(--space-1) 0;">Schedule Service</h2>
+                    <p style="font-size: var(--text-xs); color: var(--muted-foreground); margin: 0;">Step @currentStep of 4 — @Steps.First(s => s.Number == currentStep).Label</p>
+                </div>
+
+                <div style="flex: 1; overflow-y: auto; padding: var(--space-4);">
+                    <p style="font-size: var(--text-xs); font-weight: bold; color: var(--muted-foreground); text-transform: uppercase; margin-bottom: 12px;">Order Summary</p>
+                    @if (!SelectedServices.Any())
+                    {
+                        <p style="font-size: var(--text-xs); color: var(--muted-foreground); font-style: italic;">No services selected</p>
+                    }
+                    else
+                    {
+                        @foreach (var s in SelectedServices)
+                        {
+                            <div style="display: flex; justify-content: space-between; margin-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 4px;">
+                                <div style="display: flex; flex-direction: column;">
+                                    <span style="font-size: var(--text-xs); font-weight: bold; color: var(--foreground);">@s.Name</span>
+                                    <span style="font-size: 10px; color: var(--muted-foreground);">Labor: ₱@s.Price.ToString("N0")</span>
+                                </div>
+                                <span style="font-size: var(--text-xs); color: var(--primary); font-weight: bold;">₱@s.TotalServicePrice.ToString("N0")</span>
+                            </div>
+                        }
+                        
+                        <div style="margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border); display: flex; flex-direction: column; gap: 4px;">
+                            <div style="display: flex; justify-content: space-between; font-size: 11px;">
+                                <span style="color: var(--muted-foreground);">Mechanic:</span>
+                                <span style="color: var(--foreground); font-weight: bold;">@selectedMechanic</span>
+                            </div>
+                            @if (!string.IsNullOrEmpty(newAppt.TimeSlot))
+                            {
+                                <div style="display: flex; justify-content: space-between; font-size: 11px;">
+                                    <span style="color: var(--muted-foreground);">Schedule:</span>
+                                    <span style="color: var(--foreground); font-weight: bold;">@newAppt.AppointmentDate.ToString("MMM dd") @@ @newAppt.TimeSlot</span>
+                                </div>
+                            }
+                        </div>
+
+                        <div style="border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; display: flex; justify-content: space-between; align-items: center;">
+                            <span style="font-weight: bold; color: var(--foreground);">Total Amount</span>
+                            <span style="font-size: var(--text-xl); font-weight: 900; color: var(--primary);">₱@TotalPrice.ToString("N0")</span>
+                        </div>
+                    }
+                </div>
+
+                <div style="padding: var(--space-4); background: var(--background); border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px;">
+                    @if (!string.IsNullOrEmpty(errorMessage))
+                    {
+                        <div style="color: #ef4444; font-size: 11px; margin-bottom: 8px;">@errorMessage</div>
+                    }
+                    <button @onclick="PrevStep" disabled="@(currentStep == 1)" style="padding: 10px; background: transparent; color: var(--foreground); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;">Back</button>
+                    @if (currentStep < 4)
+                    {
+                        <button @onclick="NextStep" disabled="@(!CanProceed)" style="padding: 10px; background: var(--primary); color: white; border: none; border-radius: 6px; font-weight: bold; cursor: pointer;">Next Step</button>
+                    }
+                    else
+                    {
+                        <button @onclick="HandleSubmit" disabled="@isProcessing" style="padding: 10px; background: var(--primary); color: white; border: none; border-radius: 6px; font-weight: bold; cursor: pointer;">
+                            @if (isProcessing)
+                            {
+                                <span>Booking...</span>
+                            }
+                            else
+                            {
+
+                                <span>Confirm Booking</span>
+                            }
+                        </button>
+                    }
+                </div>
+            </div>
+
+            @* --- MAIN CONTENT AREA --- *@
+            <div style="flex: 1; overflow-y: auto; padding: var(--space-6);">
+                
+                @if (currentStep == 1)
+                {
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                        <h2 style="font-size: var(--text-xl); font-weight: bold; margin: 0;">Select Services</h2>
+                        @* --- SERVICE SEARCH --- *@
+                        <input type="text" @bind="serviceSearch" @bind:event="oninput" placeholder="Search services..."
+                               style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--foreground); width: 250px;" />
+                    </div>
+
+                    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px;">
+                        @foreach (var s in FilteredServicesList)
+                        {
+                            <div @onclick="() => ToggleService(s)" style="cursor: pointer; padding: 20px; background: var(--card); border: 2px solid @(s.IsSelected ? "var(--primary)" : "var(--border)"); border-radius: 12px; transition: all 0.2s; position: relative; overflow: hidden;">
+                                @if (s.IsSelected)
+                                {
+                                    <div style="position: absolute; top: 0; right: 0; background: var(--primary); color: white; padding: 2px 8px; font-size: 10px; font-weight: bold; border-bottom-left-radius: 8px;">SELECTED</div>
+                                }
+                                <div style="font-weight: bold; font-size: 1.1rem; margin-bottom: 4px; color: var(--foreground);">@s.Name</div>
+                                <div style="font-size: 10px; color: var(--muted-foreground); margin-bottom: 12px; text-transform: uppercase;">@s.Category • @s.EstimatedMinutes min</div>
+                                
+                                @if (s.RequiredProducts.Any())
+                                {
+                                    <div style="margin-bottom: 12px;">
+                                        <p style="font-size: 10px; font-weight: bold; color: var(--primary); margin-bottom: 4px;">INCLUDED PARTS:</p>
+                                        @foreach (var part in s.RequiredProducts)
+                                        {
+                                            <div style="font-size: 10px; color: var(--muted-foreground); display: flex; justify-content: space-between;">
+                                                <span>• @part.Name</span>
+                                                <span>₱@part.Price.ToString("N0")</span>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+
+                                <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px dashed var(--border); padding-top: 12px;">
+                                    <span style="font-size: 12px; color: var(--muted-foreground);">Total Price</span>
+                                    <span style="font-weight: 900; color: var(--primary); font-size: 1.2rem;">₱@s.TotalServicePrice.ToString("N0")</span>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+
+                @if (currentStep == 2)
+                {
+                    <h2 style="font-size: var(--text-xl); font-weight: bold; margin-bottom: 20px;">Choose Your Technician</h2>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 16px;">
+                        @foreach (var mech in availableMechanicNames)
+                        {
+                            bool isMechSelected = selectedMechanic == mech;
+                            <div @onclick="() => SelectMechanic(mech)" style="cursor: pointer; display: flex; flex-direction: column; align-items: center; padding: 24px; border-radius: 12px; border: 2px solid @(isMechSelected ? "var(--primary)" : "var(--border)"); background: var(--card);">
+                                <div style="width: 60px; height: 60px; border-radius: 50%; background: @(isMechSelected ? "var(--primary)" : "var(--muted)"); display: flex; align-items: center; justify-content: center; margin-bottom: 12px; color: white;">
+                                    <LucideIcon Name="user" Size="32" />
+                                </div>
+                                <span style="font-weight: bold; color: var(--foreground);">@mech</span>
+                            </div>
+                        }
+                    </div>
+                }
+
+                @* --- STEP 3: CUSTOM CALENDAR & TIME SLOTS --- *@
+                @if (currentStep == 3)
+                {
+                    <h2 style="font-size: var(--text-xl); font-weight: 800; margin-bottom: 24px; color: white; letter-spacing: -0.02em;">Pick a Date & Time</h2>
+    
+                    <div style="display: grid; grid-template-columns: 1fr 1.5fr; gap: 24px; min-height: 450px; animation: slideIn 0.3s ease-out;">
+        
+                        @* --- LEFT: CUSTOM GRID CALENDAR --- *@
+                        <div style="background: #111; border: 1px solid #333; border-radius: 16px; padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                                <button @onclick="PrevMonth" style="background: #222; border: 1px solid #444; color: white; border-radius: 8px; width: 32px; height: 32px; cursor: pointer;">&lt;</button>
+                                <span style="font-weight: bold; font-size: 1.1rem; color: white;">@calendarMonth.ToString("MMMM yyyy")</span>
+                                <button @onclick="NextMonth" style="background: #222; border: 1px solid #444; color: white; border-radius: 8px; width: 32px; height: 32px; cursor: pointer;">&gt;</button>
+                            </div>
+
+                            <div style="display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; text-align: center;">
+                                @foreach (var day in new[] { "Mo", "Tu", "We", "Th", "Fr", "Sa", "Su" })
+                                {
+                                    <div style="font-size: 10px; font-weight: 900; color: var(--muted-foreground); text-transform: uppercase;">@day</div>
+                                }
+
+                                @foreach (var date in GetCalendarDays())
+                                {
+                                    bool isSelected = newAppt.AppointmentDate.Date == date.Date;
+                                    bool isPast = date.Date < DateTime.Today;
+                                    bool isCurrentMonth = date.Month == calendarMonth.Month;
+
+                                    <button @onclick="() => SelectDate(date)"
+                                            disabled="@isPast"
+                                            style="aspect-ratio: 1; border-radius: 10px; border: none; font-size: 13px; font-weight: @(isSelected ? "bold" : "normal");
+                                        background: @(isSelected ? "var(--primary)" : "transparent");
+                                        color: @(isSelected ? "white" : (isPast || !isCurrentMonth ? "#444" : "white"));
+                                        cursor: @(isPast ? "default" : "pointer"); transition: all 0.2s;">
+                                        @date.Day
+                                    </button>
+                                }
+                            </div>
+            
+                            <div style="margin-top: 20px; padding: 12px; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(255,255,255,0.05);">
+                                <span style="font-size: 11px; color: var(--muted-foreground); display: block;">SELECTED DATE</span>
+                                <span style="color: var(--primary); font-weight: bold;">@newAppt.AppointmentDate.ToString("dddd, MMMM dd")</span>
+                            </div>
+                        </div>
+
+                        @* --- RIGHT: TIME SLOTS --- *@
+                        <div style="background: #111; border: 1px solid #333; border-radius: 16px; padding: 24px; overflow-y: auto;">
+                            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 20px;">
+                                <LucideIcon Name="clock" Size="18" style="color: var(--primary);" />
+                                <h3 style="font-size: 14px; font-weight: bold; margin: 0; color: white;">AVAILABLE SLOTS</h3>
+                            </div>
+            
+                            <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 12px;">
+                                @foreach (var time in GenerateAllTimeSlots())
+                                {
+                                    bool isAvailable = IsTimeSlotAvailable(time);
+                                    bool isSlotSelected = newAppt.TimeSlot == time;
+                    
+                                    <button @onclick="() => { if (isAvailable) { newAppt.TimeSlot = time; StateHasChanged(); } }"
+                                            disabled="@(!isAvailable)"
+                                            style="padding: 12px 8px; border-radius: 10px; border: 1px solid @(isSlotSelected ? "var(--primary)" : "#333");
+                                        background: @(isSlotSelected ? "var(--primary)" : (isAvailable ? "#1a1a1a" : "transparent"));
+                                        color: @(isSlotSelected ? "white" : (isAvailable ? "white" : "#444"));
+                                        opacity: @(isAvailable ? "1" : "0.3"); font-size: 12px; font-weight: bold; transition: all 0.2s;">
+                                        @time
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+
+                @if (currentStep == 4)
+                {
+                    <h2 style="font-size: var(--text-xl); font-weight: bold; margin-bottom: 20px;">Review Your Booking</h2>
+                    <div style="display: grid; gap: 16px;">
+                        <div style="padding: 24px; background: var(--card); border: 1px solid var(--border); border-radius: 12px;">
+                            <h3 style="font-size: 14px; color: var(--primary); font-weight: bold; margin-bottom: 16px;">BOOKING SUMMARY</h3>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                                <div>
+                                    <label style="font-size: 10px; color: var(--muted-foreground);">DATE & TIME</label>
+                                    <p style="font-weight: bold; font-size: 1.1rem;">@newAppt.AppointmentDate.ToString("MMMM dd, yyyy") @@ @newAppt.TimeSlot</p>
+                                </div>
+                                <div>
+                                    <label style="font-size: 10px; color: var(--muted-foreground);">ASSIGNED MECHANIC</label>
+                                    <p style="font-weight: bold; font-size: 1.1rem;">@selectedMechanic</p>
+                                </div>
+                            </div>
+                            <div style="margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border);">
+                                <label style="font-size: 10px; color: var(--muted-foreground);">SERVICES REQUESTED</label>
+                                <p style="font-weight: bold;">@string.Join(" | ", SelectedServices.Select(s => s.Name))</p>
+                            </div>
+                            <div style="margin-top: 12px;">
+                                <label style="font-size: 10px; color: var(--muted-foreground);">ESTIMATED DURATION</label>
+                                <p style="font-weight: bold;">@TotalDurationMinutes minutes</p>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </Authorized>
+</AuthorizeView>
+
+@code {
+    private bool isLoading = true;
+    private bool isProcessing = false;
+    private int currentStep = 1;
+    private string selectedMechanic = "Any Available";
+    private string errorMessage = "";
+    private string serviceSearch = "";
+
+    private Appointment newAppt = new() { AppointmentDate = DateTime.Today, Status = "Pending" };
+    private List<ServiceOptionLocal> availableServices = new();
+    private List<string> availableMechanicNames = new() { "Any Available" };
+    private List<string> bookedTimeSlots = new();
+
+    private IEnumerable<ServiceOptionLocal> SelectedServices => availableServices.Where(s => s.IsSelected);
+    private decimal TotalPrice => SelectedServices.Sum(s => s.TotalServicePrice);
+    private int TotalDurationMinutes => SelectedServices.Sum(s => s.EstimatedMinutes);
+
+    private IEnumerable<ServiceOptionLocal> FilteredServicesList => string.IsNullOrWhiteSpace(serviceSearch)
+        ? availableServices
+        : availableServices.Where(s => s.Name.Contains(serviceSearch, StringComparison.OrdinalIgnoreCase) || s.Category.Contains(serviceSearch, StringComparison.OrdinalIgnoreCase));
+
+    private List<(int Number, string Label)> Steps = new() {
+        (1, "Services"), (2, "Mechanic"), (3, "Schedule"), (4, "Confirm")
+    };
+
+    private bool CanProceed => currentStep switch
+    {
+        1 => SelectedServices.Any(),
+        2 => !string.IsNullOrEmpty(selectedMechanic),
+        3 => !string.IsNullOrEmpty(newAppt.TimeSlot),
+        _ => true
+    };
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthStateTask { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            isLoading = true;
+            var authState = await AuthStateTask!;
+            newAppt.CustomerName = authState.User.Identity?.Name ?? "User";
+
+            // LOAD SERVICES WITH LINKED PRODUCTS
+            var dbServices = await Context.StoreServices
+                .Include(s => s.RequiredProducts)
+                .AsNoTracking()
+                .ToListAsync();
+
+            availableServices = dbServices.Select(s => new ServiceOptionLocal
+            {
+                Id = s.Id,
+                Name = s.Name,
+                Price = s.Price,
+                Category = s.Category,
+                EstimatedMinutes = s.EstimatedMinutes,
+                RequiredProducts = s.RequiredProducts.Select(p => new RequiredProductLocal { Name = p.Name, Price = p.Price }).ToList()
+            }).ToList();
+
+            // LOAD MECHANICS
+            var dbMechs = await Context.Mechanics.Where(m => m.IsActive).AsNoTracking().ToListAsync();
+            availableMechanicNames.AddRange(dbMechs.Select(m => m.Name));
+            
+            await FetchBookedSlots();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Failed to sync with server.";
+            Console.WriteLine(ex.Message);
+        }
+        finally { isLoading = false; }
+    }
+
+    private void ToggleService(ServiceOptionLocal s) { s.IsSelected = !s.IsSelected; StateHasChanged(); }
+    private void SelectMechanic(string m) { selectedMechanic = m; newAppt.TimeSlot = ""; FetchBookedSlots(); }
+    private void NextStep() { if (CanProceed) currentStep++; }
+    private void PrevStep() { if (currentStep > 1) currentStep--; }
+    private void GoToStep(int s) { if (s <= currentStep) currentStep = s; }
+
+    private async Task FetchBookedSlots()
+    {
+        bookedTimeSlots = await Context.Appointments
+            .Where(a => a.AppointmentDate.Date == newAppt.AppointmentDate.Date && (selectedMechanic == "Any Available" || a.MechanicName == selectedMechanic))
+            .Select(a => a.TimeSlot).ToListAsync();
+        StateHasChanged();
+    }
+
+    private List<string> GenerateAllTimeSlots()
+    {
+        var slots = new List<string>();
+        var current = new TimeSpan(9, 0, 0);
+        while (current < new TimeSpan(17, 0, 0))
+        {
+            slots.Add(current.ToString(@"hh\:mm"));
+            current = current.Add(TimeSpan.FromMinutes(30));
+        }
+        return slots;
+    }
+
+    private bool IsTimeSlotAvailable(string time) => !bookedTimeSlots.Contains(time);
+
+    private async Task HandleSubmit()
+    {
+        if (isProcessing) return;
+        isProcessing = true;
+        errorMessage = "";
+
+        try
+        {
+            var authState = await AuthStateTask!;
+            newAppt.CustomerName = authState.User.Identity?.Name ?? "Guest";
+
+            newAppt.ServicesRequested = string.Join(" | ", SelectedServices.Select(s => s.Name));
+            newAppt.TotalAmount = TotalPrice;
+            newAppt.MechanicName = selectedMechanic;
+            newAppt.DurationMinutes = TotalDurationMinutes;
+            newAppt.CreatedAt = DateTime.Now;
+            newAppt.Status = "Pending";
+
+            Context.Appointments.Add(newAppt);
+            await Context.SaveChangesAsync();
+
+            NavigationManager.NavigateTo("/my-bookings");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error: {ex.Message}";
+            isProcessing = false;
+            StateHasChanged();
+        }
+    }
+
+    public class ServiceOptionLocal
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public decimal Price { get; set; } // Labor Price
+        public string Category { get; set; } = "";
+        public int EstimatedMinutes { get; set; }
+        public bool IsSelected { get; set; }
+        public List<RequiredProductLocal> RequiredProducts { get; set; } = new();
+        
+        // Total = Labor + Sum of Part Prices
+        public decimal TotalServicePrice => Price + RequiredProducts.Sum(p => p.Price);
+    }
+    
+    public class RequiredProductLocal
+    {
+        public string Name { get; set; } = "";
+        public decimal Price { get; set; }
+    }
+
+    private DateTime calendarMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+
+    private void PrevMonth() => calendarMonth = calendarMonth.AddMonths(-1);
+    private void NextMonth() => calendarMonth = calendarMonth.AddMonths(1);
+
+    private void SelectDate(DateTime date)
+    {
+        newAppt.AppointmentDate = date;
+        newAppt.TimeSlot = ""; // Reset time slot when date changes
+        _ = FetchBookedSlots();
+    }
+
+    private IEnumerable<DateTime> GetCalendarDays()
+    {
+        var firstDay = new DateTime(calendarMonth.Year, calendarMonth.Month, 1);
+        // Adjust to find the Monday before the 1st of the month
+        int offset = ((int)firstDay.DayOfWeek + 6) % 7;
+        var start = firstDay.AddDays(-offset);
+    
+        return Enumerable.Range(0, 42).Select(i => start.AddDays(i));
+    }
+}

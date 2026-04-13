@@ -10,23 +10,23 @@ namespace StockSense.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<int>(
-                name: "StoreServiceId",
-                table: "Products",
-                type: "int",
-                nullable: true);
+            //migrationBuilder.AddColumn<int>(
+            //    name: "StoreServiceId",
+            //    table: "Products",
+            //    type: "int",
+            //    nullable: true);
 
-            migrationBuilder.CreateIndex(
-                name: "IX_Products_StoreServiceId",
-                table: "Products",
-                column: "StoreServiceId");
+            //migrationBuilder.CreateIndex(
+            //    name: "IX_Products_StoreServiceId",
+            //    table: "Products",
+            //    column: "StoreServiceId");
 
-            migrationBuilder.AddForeignKey(
-                name: "FK_Products_StoreServices_StoreServiceId",
-                table: "Products",
-                column: "StoreServiceId",
-                principalTable: "StoreServices",
-                principalColumn: "Id");
+            //migrationBuilder.AddForeignKey(
+            //    name: "FK_Products_StoreServices_StoreServiceId",
+            //    table: "Products",
+            //    column: "StoreServiceId",
+            //    principalTable: "StoreServices",
+            //    principalColumn: "Id");
         }
 
         /// <inheritdoc />

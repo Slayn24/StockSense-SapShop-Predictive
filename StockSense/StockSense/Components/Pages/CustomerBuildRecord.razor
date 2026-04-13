@@ -1,15 +1,17 @@
 ﻿@page "/my-builds"
 @layout PublicLayout
-@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
+@rendermode InteractiveServer
 @using StockSense.shared
 @using StockSense.Shared
+@using StockSense.Data
+@using Microsoft.EntityFrameworkCore
 @using System.Text.Json
 @using System.Globalization
-@using System.Net.Http.Json
 @using Microsoft.AspNetCore.Authorization
-@inject HttpClient Http
+@using Microsoft.AspNetCore.Components.Authorization
 @inject NavigationManager Nav
-
+@inject ApplicationDbContext Context
+@inject AuthenticationStateProvider AuthProvider
 @attribute [Authorize]
 
 <PageTitle>My Builds</PageTitle>
@@ -39,7 +41,6 @@
     }
     else
     {
-        @* --- ARCHIVE TOGGLE --- *@
         <div style="display: flex; justify-content: flex-end; margin-bottom: var(--space-3); align-items: center; gap: 8px;">
             <input type="checkbox" @bind="showAllHistory" id="userBuildArchive" />
             <label for="userBuildArchive" style="font-size: var(--text-xs); color: var(--muted-foreground); cursor: pointer;">Show full history</label>
@@ -65,7 +66,7 @@
                             <td style="padding: 12px 16px;">
                                 <span style="background: var(--muted); padding: 2px 8px; border-radius: 4px; font-size: var(--text-xs);">@parts.Count items</span>
                             </td>
-                            <td style="padding: 12px 16px; font-weight: bold; color: var(--foreground);">₱@parts.Sum(p => p.Price).ToString("N2")</td>
+                            <td style="padding: 12px 16px; font-weight: bold; color: var(--foreground);">₱@build.TotalPrice.ToString("N2")</td>
                             <td style="padding: 12px 16px;">
                                 <span style="padding: 4px 10px; border-radius: 9999px; font-size: 0.7rem; font-weight: bold; text-transform: uppercase; background: rgba(255,255,255,0.05); color: @GetStatusColor(build.Status);">
                                     @build.Status
@@ -84,7 +85,6 @@
     }
 </div>
 
-@* --- MODAL REMAINS THE SAME BUT CLEANER --- *@
 @if (ShowModal && CurrentParts != null)
 {
     <div style="position: fixed; inset: 0; background: rgba(0,0,0,0.8); display: flex; justify-content: center; align-items: center; z-index: 1000; padding: 20px;">
@@ -94,7 +94,7 @@
                 <button @onclick="CloseModal" style="background: none; border: none; color: var(--muted-foreground); cursor: pointer; font-size: 1.5rem;">&times;</button>
             </div>
             <div style="padding: 20px; overflow-y: auto; flex: 1;">
-                @foreach (var group in CurrentParts.GroupBy(p => p.Category))
+                @foreach (var group in CurrentParts.GroupBy(p => string.IsNullOrEmpty(p.Category) ? "Parts" : p.Category))
                 {
                     <div style="margin-bottom: 15px;">
                         <h4 style="font-size: 0.7rem; color: var(--primary); text-transform: uppercase; margin-bottom: 8px;">@group.Key</h4>
@@ -109,7 +109,7 @@
                 }
             </div>
             <div style="padding: 20px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;">
-                <span style="font-weight: bold; font-size: 1.1rem;">Total: ₱@CurrentParts.Sum(p => p.Price).ToString("N2")</span>
+                <span style="font-weight: bold; font-size: 1.1rem;">Total: ₱@CurrentBuild?.TotalPrice.ToString("N2")</span>
                 <button @onclick="CloseModal" style="padding: 8px 20px; background: var(--secondary); color: var(--foreground); border: none; border-radius: 6px; cursor: pointer;">Close</button>
             </div>
         </div>
@@ -131,40 +131,38 @@
         get
         {
             if (myBuilds == null) return Enumerable.Empty<BuildRequest>();
-
-            // 1. Always show Pending and Confirmed
             var active = myBuilds.Where(b => b.Status == "Pending" || b.Status == "Confirmed");
-
-            // 2. Filter history based on date if toggle is off
             var history = myBuilds.Where(b => b.Status == "Completed" || b.Status == "Cancelled");
-
-            if (!showAllHistory)
-            {
-                var limitDate = DateTime.Now.AddDays(-30);
-                history = history.Where(b => b.CreatedAt >= limitDate);
-            }
-
+            if (!showAllHistory) { var limitDate = DateTime.Now.AddDays(-30); history = history.Where(b => b.CreatedAt >= limitDate); }
             return active.Concat(history).OrderByDescending(b => b.CreatedAt);
         }
     }
 
     protected override async Task OnInitializedAsync()
     {
-        var authState = await AuthStateTask!;
-        if (authState.User.Identity == null || !authState.User.Identity.IsAuthenticated)
+        var authState = await AuthProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        if (user.Identity == null || !user.Identity.IsAuthenticated)
         {
             Nav.NavigateTo($"/Account/Login?returnUrl={Uri.EscapeDataString(Nav.Uri)}", true);
             return;
         }
 
-        var userName = authState.User.Identity.Name;
+        var userEmail = user.Identity.Name;
 
         try
         {
-            myBuilds = await Http.GetFromJsonAsync<List<BuildRequest>>($"api/builds/customer/{userName}");
+            // DIRECT DB CALL: This is why we moved it to the Server project
+            myBuilds = await Context.BuildRequests
+                .Where(b => b.CustomerName == userEmail)
+                .OrderByDescending(b => b.CreatedAt)
+                .AsNoTracking()
+                .ToListAsync();
         }
-        catch
+        catch (Exception ex)
         {
+            Console.WriteLine($"DB Error: {ex.Message}");
             myBuilds = new();
         }
         finally
@@ -176,23 +174,11 @@
     private List<Product> ParseParts(string json)
     {
         if (string.IsNullOrWhiteSpace(json) || json == "[]") return new();
-        try
-        {
-            return JsonSerializer.Deserialize<List<Product>>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new();
-        }
-        catch
-        {
-            return new();
-        }
+        try { return JsonSerializer.Deserialize<List<Product>>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new(); }
+        catch { return new(); }
     }
 
-    private void OpenModal(BuildRequest build, List<Product> parts)
-    {
-        CurrentBuild = build;
-        CurrentParts = parts;
-        ShowModal = true;
-    }
-
+    private void OpenModal(BuildRequest build, List<Product> parts) { CurrentBuild = build; CurrentParts = parts; ShowModal = true; }
     private void CloseModal() => ShowModal = false;
 
     private string GetStatusColor(string status) => status?.ToLower() switch
